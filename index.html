@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Demo Peta Interaktif – Hilman</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --brand:#172554; /* deep navy */
+      --brand-50:#EAEFFB;
+      --text:#111827;
+      --muted:#6B7280;
+      --bg:#F9FAFB;
+      --white:#FFFFFF;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      background:var(--bg);
+      color:var(--text);
+      font-family:"Poppins", system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      line-height:1.5;
+    }
+    header{
+      position:sticky; top:0; z-index:1000;
+      background:linear-gradient(180deg, var(--white), rgba(255,255,255,.95));
+      border-bottom:1px solid #e5e7eb;
+      backdrop-filter:saturate(1.1) blur(4px);
+    }
+    .container{
+      max-width:1100px; margin:0 auto; padding:14px 16px;
+      display:flex; align-items:center; gap:12px; justify-content:space-between;
+    }
+    .brand{font-weight:700; letter-spacing:.2px; color:var(--brand)}
+    .sub{font-size:12px; color:var(--muted)}
+    .actions{display:flex; gap:8px; flex-wrap:wrap}
+    .btn{
+      appearance:none; border:1px solid #e5e7eb; background:var(--white);
+      color:var(--text); border-radius:10px; padding:8px 12px; font-size:13px;
+      cursor:pointer; transition:.2s;
+    }
+    .btn:hover{box-shadow:0 1px 8px rgba(0,0,0,.08)}
+    .btn-primary{background:var(--brand); color:#fff; border-color:var(--brand)}
+    .btn-outline{border-color:var(--brand); color:var(--brand); background:#fff}
+    #map{
+      width:100%;
+      height:calc(100% - 92px);
+      max-height:calc(100vh - 92px);
+      border-top:1px solid #e5e7eb;
+    }
+    .legend{
+      background: #fff; padding:10px 12px; border-radius:10px;
+      box-shadow:0 6px 20px rgba(0,0,0,.08); border:1px solid #e5e7eb;
+      font-size:12px; color:#111827;
+    }
+    .upload{
+      display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted);
+    }
+    .dropzone{
+      border:2px dashed #c7d2fe; background:#eef2ff; color:#3730a3;
+      padding:8px 10px; border-radius:10px; font-size:12px;
+    }
+    .credit{font-size:11px; color:#6b7280; margin-left:6px}
+    .toast{
+      position:fixed; bottom:16px; right:16px; background:#111827; color:#fff;
+      padding:10px 12px; border-radius:10px; font-size:13px; opacity:0; transform:translateY(10px);
+      transition:.25s; box-shadow:0 6px 16px rgba(0,0,0,.25);
+    }
+    .toast.show{opacity:1; transform:translateY(0)}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <div>
+        <div class="brand">Demo Peta Interaktif</div>
+        <div class="sub">Leaflet + OpenStreetMap + Draw (Point/Line/Polygon) • by Hilman</div>
+      </div>
+      <div class="actions">
+        <label class="btn btn-outline upload">
+          <input id="fileInput" type="file" accept=".geojson,application/geo+json,application/json" hidden>
+          Upload GeoJSON
+        </label>
+        <div id="dropzone" class="dropzone">Drag & Drop GeoJSON di sini</div>
+        <button id="resetBtn" class="btn">Reset Peta</button>
+        <button id="helpBtn" class="btn btn-primary">Bantuan</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="map"></div>
+
+  <div id="toast" class="toast"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+  <script>
+    // ---- Init Map ----
+    const map = L.map('map', { zoomControl: true }).setView([-6.9, 107.6], 11); // Bandung area default
+
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    const baseLayers = { "OpenStreetMap": osm };
+
+    // ---- Draw Layer (editable) ----
+    const drawnItems = new L.FeatureGroup();
+    map.addLayer(drawnItems);
+
+    const drawControl = new L.Control.Draw({
+      position: 'topleft',
+      draw: {
+        marker: { title: 'Tambah Titik' },
+        circle: false,
+        circlemarker: false,
+        rectangle: true,
+        polyline: true,
+        polygon: { allowIntersection: false, showArea: true }
+      },
+      edit: {
+        featureGroup: drawnItems,
+        remove: true
+      }
+    });
+    map.addControl(drawControl);
+
+    // ---- Overlays ----
+    const overlays = { "Layer Gambar (Editable)": drawnItems };
+    L.control.layers(baseLayers, overlays, { collapsed: true }).addTo(map);
+
+    // ---- Utility: Toast ----
+    const toast = (msg) => {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(()=> el.classList.remove('show'), 2200);
+    };
+
+    // ---- Popup form builder ----
+    function buildPopupContent(props={}){
+      const name = props.name || "";
+      const desc = props.description || "";
+      return `
+        <div style="min-width:220px">
+          <div style="font-weight:600;margin-bottom:6px;color:#111827">Detail Objek</div>
+          <label style="display:block;font-size:12px;color:#6b7280">Nama</label>
+          <input id="fName" value="${name.replace(/"/g,'&quot;')}" style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:8px" placeholder="Nama lokasi">
+          <label style="display:block;font-size:12px;color:#6b7280">Deskripsi</label>
+          <textarea id="fDesc" rows="3" style="width:100%;padding:8px;border:1px solid #e5e7eb;border-radius:8px" placeholder="Keterangan singkat">${desc}</textarea>
+          <div style="display:flex; gap:8px; margin-top:10px; justify-content:flex-end">
+            <button id="saveBtn" style="background:#172554;color:#fff;border:none;border-radius:8px;padding:8px 10px;cursor:pointer">Simpan</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---- On create: attach popup form ----
+    map.on(L.Draw.Event.CREATED, function (e) {
+      const layer = e.layer;
+      layer.feature = layer.feature || { type:"Feature", properties:{} };
+      layer.bindPopup(buildPopupContent(), { closeOnClick:false }).openPopup();
+      drawnItems.addLayer(layer);
+
+      setTimeout(() => {
+        const popup = layer.getPopup();
+        const container = popup.getElement();
+        container.querySelector('#saveBtn').addEventListener('click', () => {
+          const name = container.querySelector('#fName').value.trim();
+          const desc = container.querySelector('#fDesc').value.trim();
+          layer.feature.properties.name = name;
+          layer.feature.properties.description = desc;
+          layer.setPopupContent(`<b>${name || 'Tanpa Nama'}</b><br>${desc || ''}`);
+          layer.closePopup();
+          toast('Objek disimpan (sementara)');
+        });
+      }, 50);
+    });
+
+    // ---- Edit hooks: keep simple ----
+    map.on('draw:edited', function(e){
+      toast(e.layers.getLayers().length + ' objek diperbarui');
+    });
+    map.on('draw:deleted', function(e){
+      toast(e.layers.getLayers().length + ' objek dihapus');
+    });
+
+    // ---- Upload local GeoJSON ----
+    const fileInput = document.getElementById('fileInput');
+    fileInput.addEventListener('change', handleFile, false);
+
+    const dropzone = document.getElementById('dropzone');
+    ;['dragenter','dragover'].forEach(evt => dropzone.addEventListener(evt, (e)=>{e.preventDefault(); dropzone.style.opacity=.85;}));
+    ;['dragleave','drop'].forEach(evt => dropzone.addEventListener(evt, (e)=>{e.preventDefault(); dropzone.style.opacity=1;}));
+    dropzone.addEventListener('drop', (e)=>{
+      const file = e.dataTransfer.files[0];
+      if(file) readGeoJSON(file);
+    });
+
+    function handleFile(e){
+      const file = e.target.files[0];
+      if(file) readGeoJSON(file);
+      fileInput.value = '';
+    }
+    function readGeoJSON(file){
+      const reader = new FileReader();
+      reader.onload = function(e){
+        try{
+          const data = JSON.parse(e.target.result);
+          addGeoJSONLayer(data);
+          toast('GeoJSON dimuat');
+        }catch(err){
+          alert('File bukan GeoJSON yang valid.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // ---- Add GeoJSON to map ----
+    let uploadedLayer = null;
+    function addGeoJSONLayer(geojson){
+      if(uploadedLayer){
+        map.removeLayer(uploadedLayer);
+      }
+      uploadedLayer = L.geoJSON(geojson, {
+        style: function(feature){
+          const cat = feature.properties && feature.properties.category || '';
+          const color = cat === 'Logistik' ? '#155e75' :
+                        cat === 'Layanan'  ? '#1d4ed8' :
+                        cat === 'Operasional' ? '#7c3aed' :
+                        '#059669';
+          return { color, weight: 2, fillOpacity: 0.2 };
+        },
+        pointToLayer: function(feature, latlng){
+          return L.marker(latlng);
+        },
+        onEachFeature: function (feature, layer) {
+          const p = feature.properties || {};
+          const nm = p.name || p.location_name || 'Tanpa Nama';
+          const desc = p.description || p.teaser || '';
+          layer.bindPopup(`<b>${nm}</b><br>${desc}`);
+        }
+      }).addTo(map);
+      try {
+        map.fitBounds(uploadedLayer.getBounds(), { padding:[30,30] });
+      } catch(e){ /* ignore if empty */ }
+
+      // Add to layer control (replace previous entry if any)
+      overlays["Layer Upload (GeoJSON)"] = uploadedLayer;
+    }
+
+    // ---- Reset ----
+    document.getElementById('resetBtn').addEventListener('click', ()=>{
+      drawnItems.clearLayers();
+      if(uploadedLayer){ map.removeLayer(uploadedLayer); uploadedLayer = null; }
+      map.setView([-6.9, 107.6], 11);
+      toast('Peta direset');
+    });
+
+    // ---- Help ----
+    document.getElementById('helpBtn').addEventListener('click', ()=>{
+      alert(
+`Cara pakai demo:
+1) Tambah objek: klik ikon pensil di kiri → pilih Titik/Garis/Area → gambar di peta.
+2) Isi Nama & Deskripsi di popup → Simpan.
+3) Edit/Hapus: klik ikon edit (gunting/pena) untuk mengubah atau hapus.
+4) Upload layer GeoJSON: klik "Upload GeoJSON" atau drag & drop file ke kotak ungu.
+5) Reset peta: tombol "Reset Peta".
+
+Catatan:
+- Data disimpan sementara di memori browser (tanpa database) – ini hanya demo interaksi.
+- Untuk data shapefile dari kakak (klien), konversi ke GeoJSON (WGS84) lalu unggah di sini untuk preview.`);
+    });
+
+    // ---- Example sample data (optional small demo) ----
+    const sample = {
+      "type":"FeatureCollection",
+      "features":[
+        {"type":"Feature","properties":{"name":"Kantor Pusat","category":"Perusahaan","description":"Contoh titik"},"geometry":{"type":"Point","coordinates":[106.816666,-6.2]}},
+        {"type":"Feature","properties":{"name":"Gudang Barat","category":"Logistik"},"geometry":{"type":"Point","coordinates":[106.63,-6.178056]}},
+        {"type":"Feature","properties":{"name":"Area Operasional","category":"Operasional"},"geometry":{"type":"Polygon","coordinates":[[[107.55,-6.93],[107.66,-6.93],[107.66,-6.85],[107.55,-6.85],[107.55,-6.93]]]}}
+      ]
+    };
+    addGeoJSONLayer(sample);
+  </script>
+</body>
+</html>
